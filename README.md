@@ -11,7 +11,7 @@ No Electron, no root updater daemon, no telemetry, no account login. Built with 
   <a href="https://github.com/1905/rs-mx4-mouse/releases/latest/download/RMX4-macos-x86_64.dmg"><img alt="Download for macOS (Intel)" src="https://img.shields.io/badge/Download-macOS%20Intel%20.dmg-555555?style=for-the-badge&logo=apple&logoColor=white" /></a>
   <br />
   <a href="https://github.com/1905/rs-mx4-mouse/releases/latest/download/rs-mx4-linux-x86_64.tar.gz"><img alt="Download for Linux (x86_64)" src="https://img.shields.io/badge/Download-Linux%20x86__64%20.tar.gz-FCC624?style=for-the-badge&logo=linux&logoColor=black" /></a>
-  <a href="https://github.com/1905/rs-mx4-mouse/releases/latest/download/rs-mx4-windows-x86_64.zip"><img alt="Download for Windows (x86_64)" src="https://img.shields.io/badge/Download-Windows%20x86__64%20.zip-0078D6?style=for-the-badge&logo=windows&logoColor=white" /></a>
+  <a href="https://github.com/1905/rs-mx4-mouse/releases/latest/download/rs-mx4-windows-x86_64.zip"><img alt="Download for Windows (x86_64)" src="https://img.shields.io/badge/Download-Windows%20x86__64%20.zip-0078D6?style=for-the-badge&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI+PHBhdGggZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg==" /></a>
   <br />
   <a href="https://github.com/1905/rs-mx4-mouse/releases/latest"><img alt="All releases and SHA256SUMS" src="https://img.shields.io/badge/All%20Releases-SHA256SUMS-2F363D?style=for-the-badge&logo=github&logoColor=white" /></a>
 </p>
@@ -24,7 +24,7 @@ No Electron, no root updater daemon, no telemetry, no account login. Built with 
 | Linux x86_64 | [`rs-mx4-linux-x86_64.tar.gz`](https://github.com/1905/rs-mx4-mouse/releases/latest/download/rs-mx4-linux-x86_64.tar.gz) | `rs-mx4` (CLI + GPUI window), `rs-mx4-cli` (headless CLI), app icon + `.desktop` launcher (`install-linux.sh`), `70-rs-mx4.rules` udev rule |
 | Windows x86_64 | [`rs-mx4-windows-x86_64.zip`](https://github.com/1905/rs-mx4-mouse/releases/latest/download/rs-mx4-windows-x86_64.zip) | `rs-mx4.exe` (with embedded app icon) |
 
-Verify a download against [`SHA256SUMS.txt`](https://github.com/1905/rs-mx4-mouse/releases/latest): `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` (macOS) or `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux).
+Verify a download against [`SHA256SUMS.txt`](https://github.com/1905/rs-mx4-mouse/releases/latest/download/SHA256SUMS.txt): `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` (macOS) or `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux).
 
 ### Install
 
