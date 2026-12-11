@@ -153,6 +153,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSInputMonitoringUsageDescription</key>
+    <string>RMX4 reads Logitech HID++ 2.0 button events from your MX Master 4 mouse.</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
 </dict>

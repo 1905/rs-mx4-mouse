@@ -3349,7 +3349,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "mx4-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "core-graphics 0.24.0",
  "hidapi",
@@ -3359,7 +3359,7 @@ dependencies = [
 
 [[package]]
 name = "mx4-gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cocoa 0.26.0",
  "ctrlc",
@@ -4521,7 +4521,7 @@ dependencies = [
 
 [[package]]
 name = "rs-mx4"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "ctrlc",

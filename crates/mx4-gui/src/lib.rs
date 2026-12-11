@@ -40,6 +40,7 @@ struct AppRuntime {
     worker: Option<HidWorker>,
     config_path: PathBuf,
     initial_config_error: Option<String>,
+    preview_perms_banner: bool,
 }
 
 impl Global for AppRuntime {}
@@ -59,6 +60,7 @@ struct Mx4View {
     config_load_error: Option<String>,
     live: LiveState,
     perms: PermissionStatus,
+    preview_perms_banner: bool,
     selected: usize,
     picker_open: bool,
     status_toast: Option<String>,
@@ -67,7 +69,7 @@ struct Mx4View {
 
 impl Mx4View {
     fn new(cx: &mut Context<Self>) -> Self {
-        let (config_path, initial_config_error, live) = {
+        let (config_path, initial_config_error, live, preview_perms_banner) = {
             let rt = cx.global::<AppRuntime>();
             let snap = rt
                 .worker
@@ -78,6 +80,7 @@ impl Mx4View {
                 rt.config_path.clone(),
                 rt.initial_config_error.clone(),
                 snap,
+                rt.preview_perms_banner,
             )
         };
 
@@ -109,6 +112,7 @@ impl Mx4View {
             config_load_error,
             live,
             perms,
+            preview_perms_banner,
             selected: 0,
             picker_open: false,
             status_toast: None,
@@ -222,7 +226,9 @@ impl Render for Mx4View {
         };
         let autostart = self.config.autostart;
         let config_path_open = self.config_path.clone();
-        let needs_perms = !self.perms.accessibility || !self.perms.input_monitoring;
+        let missing_acc = self.preview_perms_banner || !self.perms.accessibility;
+        let missing_hid = self.preview_perms_banner || !self.perms.input_monitoring;
+        let needs_perms = missing_acc || missing_hid;
 
         let bat_color = if !connected {
             rgb(0x6E737B)
@@ -240,29 +246,33 @@ impl Render for Mx4View {
             "HID++".to_string()
         };
 
-        let mut root = div()
+        let root = div()
             .flex()
             .flex_col()
             .size_full()
+            .overflow_hidden()
             .bg(rgb(0x1E2024))
             .text_color(rgb(0xF0F1F2))
             .px(px(18.))
             .pt(px(34.))
             .pb(px(14.))
-            .gap(px(8.))
+            .gap(px(10.))
             // Header: MX Master 4 · Bluetooth · ● 85% + Reconnect
             .child(
                 div()
+                    .flex_shrink_0()
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
+                    .gap(px(8.))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_baseline()
                             .gap(px(8.))
+                            .min_w_0()
                             .child(
                                 div()
                                     .text_size(px(15.5))
@@ -278,6 +288,7 @@ impl Render for Mx4View {
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .flex()
                             .flex_row()
                             .items_center()
@@ -318,10 +329,21 @@ impl Render for Mx4View {
                     ),
             );
 
+        // Scrollable middle region so banners and the inline preset picker never clip the footer.
+        let mut body = div()
+            .id("main-body")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap(px(9.));
+
         // Show non-destructive banner if config.toml failed to parse
         if let Some(cfg_err) = &self.config_load_error {
-            root = root.child(
+            body = body.child(
                 div()
+                    .w_full()
                     .px(px(10.))
                     .py(px(6.))
                     .rounded(px(7.))
@@ -336,13 +358,13 @@ impl Render for Mx4View {
 
         // Optional macOS permission banner (only shown if missing)
         if needs_perms {
-            let missing_acc = !self.perms.accessibility;
-            let missing_hid = !self.perms.input_monitoring;
-            root = root.child(
+            body = body.child(
                 div()
+                    .w_full()
+                    .overflow_hidden()
                     .px(px(10.))
-                    .py(px(7.))
-                    .rounded(px(7.))
+                    .py(px(8.))
+                    .rounded(px(8.))
                     .bg(rgba(0x453512CC))
                     .border_1()
                     .border_color(rgba(0xB88928AA))
@@ -353,43 +375,64 @@ impl Render for Mx4View {
                     .gap(px(8.))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(0xF6D58E))
-                            .child("macOS permissions needed for button remap"),
+                            .child("Permissions needed"),
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .flex()
                             .flex_row()
-                            .gap(px(5.))
+                            .items_center()
+                            .gap(px(6.))
                             .when(missing_hid, |el| {
                                 el.child(
                                     div()
                                         .id("perm-hid")
-                                        .px(px(6.))
-                                        .py(px(2.))
-                                        .rounded(px(4.))
-                                        .bg(rgb(0x5E4A1D))
-                                        .text_size(px(10.5))
-                                        .text_color(rgb(0xFFFFFF))
+                                        .px(px(8.))
+                                        .py(px(3.))
+                                        .rounded(px(5.))
+                                        .bg(rgb(0x634E1E))
+                                        .border_1()
+                                        .border_color(rgba(0xD4A64488))
+                                        .text_size(px(11.))
+                                        .text_color(rgb(0xFFF6DE))
                                         .cursor_pointer()
-                                        .on_click(|_, _, _| open_input_monitoring_settings())
-                                        .child("Input"),
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            open_input_monitoring_settings();
+                                            this.status_toast = Some(
+                                                "Requested Input Monitoring — enable RMX4 in System Settings".to_string(),
+                                            );
+                                            cx.notify();
+                                        }))
+                                        .child("Input Monitoring"),
                                 )
                             })
                             .when(missing_acc, |el| {
                                 el.child(
                                     div()
                                         .id("perm-acc")
-                                        .px(px(6.))
-                                        .py(px(2.))
-                                        .rounded(px(4.))
-                                        .bg(rgb(0x5E4A1D))
-                                        .text_size(px(10.5))
-                                        .text_color(rgb(0xFFFFFF))
+                                        .px(px(8.))
+                                        .py(px(3.))
+                                        .rounded(px(5.))
+                                        .bg(rgb(0x634E1E))
+                                        .border_1()
+                                        .border_color(rgba(0xD4A64488))
+                                        .text_size(px(11.))
+                                        .text_color(rgb(0xFFF6DE))
                                         .cursor_pointer()
-                                        .on_click(|_, _, _| open_accessibility_settings())
-                                        .child("Access"),
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            open_accessibility_settings();
+                                            this.status_toast = Some(
+                                                "Requested Accessibility — enable RMX4 in System Settings".to_string(),
+                                            );
+                                            cx.notify();
+                                        }))
+                                        .child("Accessibility"),
                                 )
                             }),
                     ),
@@ -402,7 +445,7 @@ impl Render for Mx4View {
             .clone()
             .or_else(|| self.live.last_event_note.clone())
             .unwrap_or_else(|| "Click any button below to remap".to_string());
-        root = root.child(
+        body = body.child(
             div()
                 .text_size(px(11.5))
                 .text_color(rgb(0x8D939B))
@@ -552,7 +595,7 @@ impl Render for Mx4View {
             }
         }
 
-        root = root.child(btn_list);
+        body = body.child(btn_list);
 
         // Hardware Controls Card: DPI + Haptics (0x19B0) + SmartShift Wheel
         let hw_card = div()
@@ -775,12 +818,12 @@ impl Render for Mx4View {
                     ),
             );
 
-        root = root.child(hw_card);
+        body = body.child(hw_card);
 
         // Footer: Autostart LaunchAgent toggle + Open config.toml + Quit
         let footer = div()
-            .mt_auto()
-            .pt(px(8.))
+            .flex_shrink_0()
+            .pt(px(9.))
             .border_t_1()
             .border_color(rgb(0x2E3138))
             .flex()
@@ -882,7 +925,7 @@ impl Render for Mx4View {
                     ),
             );
 
-        root.child(footer)
+        root.child(body).child(footer)
     }
 }
 
@@ -895,10 +938,12 @@ fn open_or_focus_settings_window(cx: &mut App) {
         return;
     }
 
-    let bounds = Bounds::centered(None, size(px(380.), px(515.)), cx);
+    let bounds = Bounds::centered(None, size(px(420.), px(565.)), cx);
     let _ = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(400.), px(520.))),
+            app_id: Some("rs-mx4".to_string()),
             titlebar: Some(TitlebarOptions {
                 title: Some("RMX4".into()),
                 // Transparent title bar + traffic lights is a macOS look. Linux/Windows keep the
@@ -935,11 +980,14 @@ pub fn run(config_path: PathBuf, screenshot_path: Option<PathBuf>) {
     app.run(move |cx: &mut App| {
         let tray = TrayController::install();
         let worker = HidWorker::spawn(initial_cfg.clone());
+        let preview_perms_banner =
+            screenshot_path.is_some() && std::env::var_os("RMX4_PREVIEW_PERMS").is_some();
         cx.set_global(AppRuntime {
             tray: Some(tray),
             worker: Some(worker),
             config_path: config_path.clone(),
             initial_config_error: initial_config_error.clone(),
+            preview_perms_banner,
         });
 
         cx.bind_keys([
