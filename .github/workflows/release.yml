@@ -1,0 +1,348 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and publish (for example v0.1.0). Leave empty to build artifacts only, without a release.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Tag to release: the pushed tag, or the workflow_dispatch input (empty = build only).
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  # Ref to build: the tag when there is one, else the dispatched branch.
+  BUILD_REF: ${{ github.event_name == 'push' && github.ref || inputs.tag || github.ref }}
+
+jobs:
+  meta:
+    name: Check version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_REF }}
+
+      - name: Read workspace version and match it to the tag
+        id: version
+        shell: bash
+        run: |
+          version="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Cargo.toml version: ${version}"
+          if [[ -n "${RELEASE_TAG}" && "${RELEASE_TAG}" != "v${version}" ]]; then
+            echo "::error::Tag ${RELEASE_TAG} does not match Cargo.toml version v${version}"
+            exit 1
+          fi
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: meta
+    # Both architectures build on Apple Silicon; x86_64 is cross-compiled
+    # (hidapi C code, GPUI Metal shaders and bindgen all honor --target).
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+            run_tests: true
+          - arch: x86_64
+            target: x86_64-apple-darwin
+            run_tests: false
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_REF }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Ensure Xcode Metal compiler is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+            # Xcode 26+ omits the Metal Toolchain by default; prefer preinstalled Xcode 16 if present,
+            # otherwise download the MetalToolchain component for the active Xcode.
+            xcode16="$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [[ -n "$xcode16" ]]; then
+              echo "Switching to ${xcode16} for preinstalled Metal toolchain"
+              sudo xcode-select -s "${xcode16}/Contents/Developer"
+            fi
+          fi
+          if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+            echo "Downloading MetalToolchain component for active Xcode..."
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun -sdk macosx metal --version
+
+      - name: Test mx4-core
+        if: matrix.run_tests
+        run: cargo test --locked -p mx4-core
+
+      - name: Build RMX4.app and DMG
+        run: |
+          ./scripts/build-dmg.sh \
+            --target "${{ matrix.target }}" \
+            --arch-label "${{ matrix.arch }}" \
+            --out-name "RMX4-macos-${{ matrix.arch }}.dmg"
+
+      - name: Package CLI tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="rs-mx4-macos-${{ matrix.arch }}"
+          bin="target/${{ matrix.target }}/release/rs-mx4"
+          file "$bin"
+          mkdir -p "pkg/${name}"
+          cp "$bin" README.md "pkg/${name}/"
+          tar -C pkg -czf "dist/${name}.tar.gz" "${name}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: |
+            dist/RMX4-macos-${{ matrix.arch }}.dmg
+            dist/rs-mx4-macos-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  linux:
+    name: Linux x86_64
+    needs: meta
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_REF }}
+
+      - name: Install build dependencies (hidapi hidraw + GPUI X11/Wayland)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libudev-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test mx4-core
+        run: cargo test --locked -p mx4-core
+
+      # Headless CLI first: it links only libudev, so it also runs on servers and minimal
+      # installs that lack the X11/xkbcommon libraries the GUI binary needs at load time.
+      - name: Build headless CLI (rs-mx4-cli)
+        run: |
+          cargo build --release --locked --no-default-features
+          mkdir -p pkg/rs-mx4-linux-x86_64
+          cp target/release/rs-mx4 pkg/rs-mx4-linux-x86_64/rs-mx4-cli
+
+      - name: Build release binary (GUI + CLI)
+        run: cargo build --release --locked
+
+      - name: Smoke test
+        run: |
+          for bin in ./target/release/rs-mx4 ./pkg/rs-mx4-linux-x86_64/rs-mx4-cli; do
+            "$bin" --version
+            "$bin" haptic --list
+            "$bin" permissions --json
+          done
+          ldd pkg/rs-mx4-linux-x86_64/rs-mx4-cli
+
+      - name: Package tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="rs-mx4-linux-x86_64"
+          mkdir -p "pkg/${name}" dist
+          cp target/release/rs-mx4 \
+            assets/rs-mx4.png \
+            packaging/rs-mx4.desktop \
+            packaging/install-linux.sh \
+            packaging/70-rs-mx4.rules \
+            README.md \
+            "pkg/${name}/"
+          chmod +x "pkg/${name}/install-linux.sh"
+          test -x "pkg/${name}/rs-mx4-cli"
+          tar -C pkg -czf "dist/${name}.tar.gz" "${name}"
+          tar -tzvf "dist/${name}.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist/rs-mx4-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: Windows x86_64
+    needs: meta
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_REF }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # GPUI compiles its HLSL shaders with fxc.exe from the Windows SDK. Its build script
+      # only knows the 10.0.26100.0 path, so point it at the newest SDK on the runner.
+      - name: Locate fxc.exe for GPUI
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if ($fxc) {
+            "GPUI_FXC_PATH=$($fxc.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "fxc.exe: $($fxc.FullName)"
+          } else {
+            Write-Host "::warning::fxc.exe not found; the GPUI build will fall back to the headless CLI"
+          }
+
+      - name: Test mx4-core
+        run: cargo test --locked -p mx4-core
+
+      # Full GUI build first. If GPUI fails to build on this runner, ship the headless CLI
+      # instead of failing the release, and record which one was shipped.
+      - name: Build release binary
+        id: build
+        shell: bash
+        run: |
+          if cargo build --release --locked; then
+            echo "variant=gui" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::GUI build failed on Windows; shipping the headless CLI (--no-default-features)"
+            cargo build --release --locked --no-default-features
+            echo "variant=headless" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          ./target/release/rs-mx4.exe --version
+          ./target/release/rs-mx4.exe haptic --list
+          ./target/release/rs-mx4.exe permissions --json
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path pkg, dist | Out-Null
+          Copy-Item target\release\rs-mx4.exe, assets\AppIcon.ico, README.md -Destination pkg\
+          "${{ steps.build.outputs.variant }}" | Out-File -FilePath pkg\BUILD-VARIANT.txt -Encoding ascii
+          Compress-Archive -Path pkg\* -DestinationPath dist\rs-mx4-windows-x86_64.zip -Force
+
+      - name: Record build variant
+        shell: bash
+        run: echo "${{ steps.build.outputs.variant }}" > dist/windows-variant.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: |
+            dist/rs-mx4-windows-x86_64.zip
+            dist/windows-variant.txt
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [meta, macos, linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA256SUMS.txt and release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          win_variant="$(cat windows-variant.txt)"
+          rm -f windows-variant.txt
+          assets=(
+            RMX4-macos-arm64.dmg
+            RMX4-macos-x86_64.dmg
+            rs-mx4-macos-arm64.tar.gz
+            rs-mx4-macos-x86_64.tar.gz
+            rs-mx4-linux-x86_64.tar.gz
+            rs-mx4-windows-x86_64.zip
+          )
+          for a in "${assets[@]}"; do
+            [[ -f "$a" ]] || { echo "::error::missing release asset $a"; exit 1; }
+          done
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          if [[ "$win_variant" == "gui" ]]; then
+            win_desc="Windows x86_64: \`rs-mx4.exe\` (CLI + GPUI window, embedded app icon)"
+          else
+            win_desc="Windows x86_64: \`rs-mx4.exe\` headless CLI (embedded app icon, no GUI in this build)"
+          fi
+          {
+            echo "## Downloads"
+            echo
+            echo "| File | What it is |"
+            echo "| --- | --- |"
+            echo "| \`RMX4-macos-arm64.dmg\` | macOS Apple Silicon: RMX4.app (menu-bar GUI + CLI + Retina app icon) |"
+            echo "| \`RMX4-macos-x86_64.dmg\` | macOS Intel: RMX4.app (menu-bar GUI + CLI + Retina app icon) |"
+            echo "| \`rs-mx4-macos-arm64.tar.gz\` | macOS Apple Silicon: \`rs-mx4\` binary (CLI + \`rs-mx4 gui\`) |"
+            echo "| \`rs-mx4-macos-x86_64.tar.gz\` | macOS Intel: \`rs-mx4\` binary (CLI + \`rs-mx4 gui\`) |"
+            echo "| \`rs-mx4-linux-x86_64.tar.gz\` | Linux x86_64: \`rs-mx4\` (CLI + GPUI window), \`rs-mx4-cli\` (headless CLI), app icon + \`.desktop\` launcher (\`install-linux.sh\`), udev rule \`70-rs-mx4.rules\` |"
+            echo "| \`rs-mx4-windows-x86_64.zip\` | ${win_desc} |"
+            echo "| \`SHA256SUMS.txt\` | SHA-256 checksums of all files above |"
+            echo
+            echo "The macOS app is ad-hoc signed, not notarized. After copying it to Applications run:"
+            echo "\`xattr -cr /Applications/RMX4.app\`"
+            echo
+            echo "Keyboard-shortcut actions are macOS-only. On Linux and Windows a shortcut-bound button keeps its native behavior; \`open:<target>\` actions, DPI, haptics and SmartShift work."
+          } > ../release-notes.md
+          cat ../release-notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: |
+            dist/*
+            release-notes.md
+
+      - name: Publish GitHub release
+        if: env.RELEASE_TAG != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: RMX4 ${{ env.RELEASE_TAG }}
+          body_path: release-notes.md
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/RMX4-macos-arm64.dmg
+            dist/RMX4-macos-x86_64.dmg
+            dist/rs-mx4-macos-arm64.tar.gz
+            dist/rs-mx4-macos-x86_64.tar.gz
+            dist/rs-mx4-linux-x86_64.tar.gz
+            dist/rs-mx4-windows-x86_64.zip
+            dist/SHA256SUMS.txt

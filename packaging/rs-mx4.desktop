@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=RMX4
+GenericName=MX Master 4 Companion
+Comment=Native Rust + GPUI HID++ 2.0 companion and button remapper for Logitech MX Master 4
+Exec=rs-mx4 gui
+Icon=rs-mx4
+Terminal=false
+Categories=Utility;HardwareSettings;
+Keywords=logitech;mx;mouse;hidpp;dpi;haptic;
+StartupWMClass=rs-mx4

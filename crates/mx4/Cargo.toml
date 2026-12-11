@@ -1,0 +1,25 @@
+[package]
+name = "rs-mx4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rs-mx4"
+path = "src/main.rs"
+
+[features]
+default = ["gui"]
+gui = ["dep:mx4-gui"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+ctrlc = { version = "3.4", features = ["termination"] }
+mx4-core = { path = "../mx4-core" }
+mx4-gui = { path = "../mx4-gui", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+embed-resource = "3.0"

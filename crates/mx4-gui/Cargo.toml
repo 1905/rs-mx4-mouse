@@ -1,0 +1,17 @@
+[package]
+name = "mx4-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ctrlc = { version = "3.4", features = ["termination"] }
+# Disable gpui's default `windows-manifest` feature because `crates/mx4/build.rs`
+# embeds a unified Windows resource file (icon + GPUI's PerMonitorV2 manifest + version info).
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "wayland", "x11"] }
+mx4-core = { path = "../mx4-core" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cocoa = "0.26.0"
+objc = "0.2.7"

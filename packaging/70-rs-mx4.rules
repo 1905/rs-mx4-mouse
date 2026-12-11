@@ -1,0 +1,15 @@
+# rs-mx4: let the logged-in desktop user open Logitech HID++ devices (hidraw) without root.
+#
+# Install:
+#   sudo install -m 0644 70-rs-mx4.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+# Then reconnect the mouse (or the Bolt receiver).
+#
+# The file number must stay below 73: systemd applies TAG+="uaccess" in 73-seat-late.rules,
+# so a uaccess tag set by a later file (for example 99-*.rules) is never applied.
+
+# USB: Bolt / Unifying receivers and wired Logitech devices (vendor 046d)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", MODE="0660", TAG+="uaccess"
+
+# Bluetooth (bus 0005): MX Master 4 connected directly over Bluetooth LE
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", MODE="0660", TAG+="uaccess"

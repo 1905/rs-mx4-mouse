@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mx4-core",
+    "crates/mx4-gui",
+    "crates/mx4",
+]
+default-members = ["crates/mx4"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+
+[profile.release]
+strip = true
+lto = "thin"
